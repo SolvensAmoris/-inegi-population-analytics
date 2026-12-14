@@ -4,8 +4,8 @@
 
 | Etapa | Entrada | Transformación | Salida | Evidencia |
 |---|---|---|---|---|
-| Fuente | 32 XLSX ITER 2020 de INEGI | Descarga sin alterar | Libros originales + manifiesto | URL, nombre, tamaño, fecha, SHA-256 |
-| Bronze | XLSX en Unity Catalog Volume | Lectura por libro/hoja como texto; metadatos de procedencia | `bronze_iter_raw` Delta | 32 archivos, esquema, conteos, logs |
+| Fuente | 32 libros XLS/XLSX ITER 2020 de INEGI | Descarga sin alterar | Libros originales + manifiesto | URL, nombre, tamaño, fecha, SHA-256 |
+| Bronze | libros XLS/XLSX en Unity Catalog Volume | Lectura por libro/hoja como texto; metadatos de procedencia | `bronze_iter_raw` Delta | 32 archivos, esquema, conteos, logs |
 | Silver localidades | Bronze | Tipado, claves, validación, duplicados | `silver_iter_locality` | Conteos y cuarentena |
 | Silver resumen | Bronze | Clasificación de totales y acumulados | `silver_iter_summary` | Distribución por `_record_type`, coherencia entre libros |
 | Gold | Localidades Silver | Agregación por entidad/municipio | `gold_population_by_municipality` | Grano, suma y cobertura |
