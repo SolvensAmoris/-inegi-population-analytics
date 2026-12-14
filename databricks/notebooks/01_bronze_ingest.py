@@ -1,60 +1,75 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # 01 - Ingesta Bronze
-# MAGIC **Estado: NOT_STARTED.** Este notebook es un scaffold; no se ha ejecutado.
-# MAGIC Conserva las columnas de origen como texto y agrega metadatos de ingesta.
+# MAGIC # 01 - Ingesta Bronze: ITER 2020 (32 XLSX)
+# MAGIC **Estado: SCAFFOLD - NOT EXECUTED.**
+# MAGIC Lee libros originales como texto, conserva procedencia y no filtra registros resumen.
+# MAGIC Requiere pandas y openpyxl instalados en el clúster.
 
 # COMMAND ----------
+from pathlib import Path
+import pandas as pd
 from pyspark.sql import functions as F
-from pyspark.sql import types as T
 
-# COMMAND ----------
-# Configurar estos valores para el workspace. No incluir secretos aquí.
-CATALOG = "main"                 # TODO: reemplazar
-SCHEMA = "inegi_population"      # TODO: reemplazar
-VOLUME = "landing"               # TODO: crear/configurar
-SOURCE_FILE = "iter_2020.csv"     # TODO: nombre exacto del archivo
-DELIMITER = ","                  # TODO: confirmar delimitador y encoding
-HAS_HEADER = True
-
-LANDING_PATH = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/{SOURCE_FILE}"
+CATALOG = "main"  # configurar
+SCHEMA = "inegi_population"
+VOLUME = "landing"
+SOURCE_DIR = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/iter_2020"
 BRONZE_TABLE = f"{CATALOG}.{SCHEMA}.bronze_iter_raw"
 
-# COMMAND ----------
-# Lectura deliberadamente sin inferencia: Bronze preserva valores originales.
-raw_df = (
-    spark.read
-    .option("header", HAS_HEADER)
-    .option("delimiter", DELIMITER)
-    .option("encoding", "UTF-8")
-    .option("inferSchema", "false")
-    .option("mode", "PERMISSIVE")
-    .csv(LANDING_PATH)
-)
-
-if not raw_df.columns:
-    raise ValueError("El archivo no produjo columnas. Verifica ruta, formato y delimitador.")
+# No asumir un nombre de hoja ni encabezados sin inspección. Por defecto, primera hoja.
+SHEET_NAME = 0
+EXPECTED_WORKBOOKS = 32
 
 # COMMAND ----------
-bronze_df = (
-    raw_df
-    .withColumn("_source_file", F.lit(SOURCE_FILE))
-    .withColumn("_source_path", F.lit(LANDING_PATH))
-    .withColumn("_ingest_timestamp_utc", F.current_timestamp())
-    .withColumn("_ingest_date", F.current_date())
+files = sorted(
+    str(p) for p in Path(SOURCE_DIR).glob("*.xlsx")
+    if not p.name.startswith("~$")
 )
-
-(
-    bronze_df.write
-    .format("delta")
-    .mode("append")
-    .option("mergeSchema", "true")
-    .saveAsTable(BRONZE_TABLE)
-)
+if len(files) != EXPECTED_WORKBOOKS:
+    raise ValueError(
+        f"Se esperaban {EXPECTED_WORKBOOKS} XLSX en {SOURCE_DIR}; encontrados: {len(files)}. "
+        "No continuar con una cobertura parcial."
+    )
 
 # COMMAND ----------
-# Conteo de observabilidad de la ejecución actual.
+# Cargar libro por libro para no concatenar los 32 en memoria de pandas.
+# dtype=str y keep_default_na=False preservan claves, ceros iniciales y marcadores.
+for index, file_path in enumerate(files):
+    file_name = Path(file_path).name
+    pdf = pd.read_excel(
+        file_path,
+        sheet_name=SHEET_NAME,
+        dtype=str,
+        keep_default_na=False,
+        engine="openpyxl"
+    )
+    if pdf.empty or len(pdf.columns) == 0:
+        raise ValueError(f"Libro vacío o sin encabezados: {file_name}")
+
+    # Encabezados normalizados solo en espacios externos; no renombrar variables.
+    pdf.columns = [str(c).strip() for c in pdf.columns]
+    if len(set(pdf.columns)) != len(pdf.columns):
+        raise ValueError(f"Encabezados duplicados en {file_name}: {list(pdf.columns)}")
+
+    sdf = spark.createDataFrame(pdf)
+    sdf = (
+        sdf.withColumn("_source_file", F.lit(file_name))
+           .withColumn("_source_path", F.lit(file_path))
+           .withColumn("_source_sheet", F.lit(str(SHEET_NAME)))
+           .withColumn("_ingest_timestamp_utc", F.current_timestamp())
+    )
+    mode = "overwrite" if index == 0 else "append"
+    (
+        sdf.write.format("delta")
+        .mode(mode)
+        .option("overwriteSchema", "true" if index == 0 else "false")
+        .saveAsTable(BRONZE_TABLE)
+    )
+    print(f"Loaded {file_name}: {len(pdf)} rows, {len(pdf.columns)} columns")
+
+# COMMAND ----------
+bronze = spark.table(BRONZE_TABLE)
 print(f"Bronze table: {BRONZE_TABLE}")
-print(f"Rows read in this run: {raw_df.count()}")
-print(f"Columns: {raw_df.columns}")
-print("Execution status: NOT VALIDATED until run logs and source manifest are reviewed.")
+print(f"Rows loaded: {bronze.count()}")
+print(f"Source workbooks: {bronze.select('_source_file').distinct().count()}")
+print("Execution status: NOT VALIDATED; inspect schema, source manifest and workbook coverage.")
