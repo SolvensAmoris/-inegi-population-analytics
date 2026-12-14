@@ -1,9 +1,9 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # 01 - Ingesta Bronze: ITER 2020 (32 XLSX)
+# MAGIC # 01 - Ingesta Bronze: ITER 2020 (32 libros Excel)
 # MAGIC **Estado: SCAFFOLD - NOT EXECUTED.**
 # MAGIC Lee libros originales como texto, conserva procedencia y calcula SHA-256.
-# MAGIC Requiere pandas y openpyxl instalados en el clúster.
+# MAGIC Requiere pandas y xlrd (XLS) / openpyxl (XLSX) en el clúster.
 
 # COMMAND ----------
 from pathlib import Path
@@ -23,13 +23,15 @@ EXPECTED_WORKBOOKS = 32
 
 # COMMAND ----------
 files = sorted(
-    str(p) for p in Path(SOURCE_DIR).glob("*.xlsx")
-    if not p.name.startswith("~$")
+    str(p) for p in Path(SOURCE_DIR).iterdir()
+    if p.is_file()
+    and p.suffix.lower() in {".xls", ".xlsx"}
+    and not p.name.startswith("~$")
 )
 if len(files) != EXPECTED_WORKBOOKS:
     raise ValueError(
-        f"Se esperaban {EXPECTED_WORKBOOKS} XLSX en {SOURCE_DIR}; encontrados: {len(files)}. "
-        "No continuar con una cobertura parcial."
+        f"Se esperaban {EXPECTED_WORKBOOKS} libros XLS/XLSX en {SOURCE_DIR}; "
+        f"encontrados: {len(files)}. No continuar con cobertura parcial."
     )
 
 def file_sha256(path):
@@ -45,13 +47,15 @@ for index, file_path in enumerate(files):
     file_name = Path(file_path).name
     file_size = Path(file_path).stat().st_size
     file_hash = file_sha256(file_path)
+    extension = Path(file_path).suffix.lower()
+    engine = "xlrd" if extension == ".xls" else "openpyxl"
 
     pdf = pd.read_excel(
         file_path,
         sheet_name=SHEET_NAME,
         dtype=str,
         keep_default_na=False,
-        engine="openpyxl"
+        engine=engine
     )
     if pdf.empty or len(pdf.columns) == 0:
         raise ValueError(f"Libro vacío o sin encabezados: {file_name}")
