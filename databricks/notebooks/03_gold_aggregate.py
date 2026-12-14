@@ -29,6 +29,15 @@ if localities.filter(
 ).limit(1).count():
     raise ValueError("Silver locality table contains summary/special LOC codes. Stop.")
 
+# Coverage gate before publishing Gold: require all 32 state/territorial codes.
+state_rows = summaries.filter(F.col("_record_type") == "STATE_TOTAL")
+state_codes = state_rows.select("ENTIDAD").distinct().count()
+if state_codes != 32:
+    raise ValueError(
+        f"Expected 32 distinct entity codes in state summaries; found {state_codes}. "
+        "Check missing/duplicate workbooks and source edition."
+    )
+
 aggregations = [F.sum("POBTOT").cast("long").alias("POBTOT")]
 for c in ["POBFEM", "POBMAS"]:
     if c in localities.columns:
