@@ -1,0 +1,25 @@
+-- Medidas propuestas. Ajustar nombres al modelo final y validar el grano.
+
+Población total =
+SUM ( Fact_Population[POBTOT] )
+
+Población femenina =
+SUM ( Fact_Population[POBFEM] )
+
+Población masculina =
+SUM ( Fact_Population[POBMAS] )
+
+Participación femenina % =
+DIVIDE ( [Población femenina], [Población total] )
+
+Participación masculina % =
+DIVIDE ( [Población masculina], [Población total] )
+
+Ranking municipal =
+RANKX (
+    ALLSELECTED ( Dim_Geography[Municipio] ),
+    [Población total],
+    ,
+    DESC,
+    DENSE
+)
