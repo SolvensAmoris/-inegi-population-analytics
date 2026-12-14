@@ -1,121 +1,109 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # 02 - Limpieza Silver
-# MAGIC **Estado: NOT_STARTED.** Requiere cotejar los nombres reales de columna contra el diccionario oficial.
-# MAGIC Las claves se conservan como texto; los indicadores se convierten de forma controlada.
+# MAGIC # 02 - Silver: tipado y clasificación de registros ITER
+# MAGIC **Estado: SCAFFOLD - NOT EXECUTED.**
+# MAGIC Separa localidades ordinarias de totales/acumulados. No elimina silenciosamente filas.
 
 # COMMAND ----------
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
-from functools import reduce
 
-CATALOG = "main"                 # TODO: reemplazar
-SCHEMA = "inegi_population"      # TODO: reemplazar
+CATALOG = "main"
+SCHEMA = "inegi_population"
 BRONZE_TABLE = f"{CATALOG}.{SCHEMA}.bronze_iter_raw"
 SILVER_TABLE = f"{CATALOG}.{SCHEMA}.silver_iter_locality"
+SUMMARY_TABLE = f"{CATALOG}.{SCHEMA}.silver_iter_summary"
 QUARANTINE_TABLE = f"{CATALOG}.{SCHEMA}.silver_iter_quarantine"
 
-# Mapeo inicial. Confirmar alias y nombres antes de ejecutar.
-COLUMN_MAP = {
-    "ENTIDAD": "ENTIDAD",
-    "NOM_ENT": "NOM_ENT",
-    "MUN": "MUN",
-    "NOM_MUN": "NOM_MUN",
-    "LOC": "LOC",
-    "NOM_LOC": "NOM_LOC",
-    "POBTOT": "POBTOT",
-    "POBFEM": "POBFEM",
-    "POBMAS": "POBMAS",
-}
-REQUIRED = ["ENTIDAD", "MUN", "LOC", "POBTOT"]
+KEYS = ["ENTIDAD", "MUN", "LOC"]
+REQUIRED = KEYS + ["POBTOT"]
 
 # COMMAND ----------
 bronze = spark.table(BRONZE_TABLE)
 source_columns = set(bronze.columns)
-missing = [c for c in REQUIRED if c not in source_columns]
+missing = sorted(set(REQUIRED) - source_columns)
 if missing:
     raise ValueError(
-        f"Missing required source columns: {missing}. "
-        "Inspect Bronze and update COLUMN_MAP using the official ITER dictionary."
+        f"Faltan columnas ITER requeridas: {missing}. "
+        "Inspecciona encabezados reales y documenta aliases antes de mapear."
     )
 
-selected = []
-for source_name, canonical_name in COLUMN_MAP.items():
-    if source_name in source_columns:
-        selected.append(F.trim(F.col(f"`{source_name}`").cast("string")).alias(canonical_name))
+# Normalización conservadora: no inventar alias ni cambiar valores originales en Bronze.
+df = bronze
+for c in KEYS + ["NOM_ENT", "NOM_MUN", "NOM_LOC", "POBTOT", "POBFEM", "POBMAS"]:
+    if c in source_columns:
+        df = df.withColumn(c, F.trim(F.col(f"`{c}`").cast("string")))
 
-for metadata_col in ["_source_file", "_source_path", "_ingest_timestamp_utc", "_ingest_date"]:
-    if metadata_col in source_columns:
-        selected.append(F.col(metadata_col))
-
-mapped = bronze.select(*selected)
-
-# COMMAND ----------
-# Preserve geography keys as strings. Numeric fields are nullable on parse failure.
-key_cols = [c for c in ["ENTIDAD", "MUN", "LOC"] if c in mapped.columns]
-name_cols = [c for c in ["NOM_ENT", "NOM_MUN", "NOM_LOC"] if c in mapped.columns]
-measure_cols = [c for c in ["POBTOT", "POBFEM", "POBMAS"] if c in mapped.columns]
-
-typed = mapped
-for c in key_cols + name_cols:
-    typed = typed.withColumn(c, F.col(c).cast("string"))
-
-for c in measure_cols:
-    cleaned = F.regexp_replace(F.col(c), r"[,\s]", "")
-    typed = typed.withColumn(c, cleaned.cast(T.LongType()))
-
-# Construct CVEGEO only if all three components exist and the official key widths
-# have been verified. Widths below are a configuration gate, not silently assumed.
-ENTITY_WIDTH = None  # TODO: fill from official geography key specification
-MUNICIPALITY_WIDTH = None
-LOCALITY_WIDTH = None
-
-if all(v is not None for v in [ENTITY_WIDTH, MUNICIPALITY_WIDTH, LOCALITY_WIDTH]):
-    typed = typed.withColumn(
-        "CVEGEO",
-        F.concat(
-            F.lpad("ENTIDAD", ENTITY_WIDTH, "0"),
-            F.lpad("MUN", MUNICIPALITY_WIDTH, "0"),
-            F.lpad("LOC", LOCALITY_WIDTH, "0"),
-        )
-    )
-
-# COMMAND ----------
-# Reject null keys and invalid/negative population counts; do not silently turn them into zero.
-invalid_condition = (
-    F.col("ENTIDAD").isNull()
-    | F.col("MUN").isNull()
-    | F.col("LOC").isNull()
-    | F.col("POBTOT").isNull()
-    | (F.col("POBTOT") < 0)
+# Clasificación oficial de niveles. 9998/9999 son acumulados especiales.
+df = df.withColumn(
+    "_record_type",
+    F.when(
+        (F.col("ENTIDAD") == "00") & (F.col("MUN") == "000") & (F.col("LOC") == "0000"),
+        "NATIONAL_TOTAL"
+    ).when(
+        (F.col("ENTIDAD") == "00") & (F.col("MUN") == "000") & (F.col("LOC") == "9998"),
+        "NATIONAL_ONE_HOUSE_SUMMARY"
+    ).when(
+        (F.col("ENTIDAD") == "00") & (F.col("MUN") == "000") & (F.col("LOC") == "9999"),
+        "NATIONAL_TWO_HOUSE_SUMMARY"
+    ).when(
+        (F.col("ENTIDAD") != "00") & (F.col("MUN") == "000") & (F.col("LOC") == "0000"),
+        "STATE_TOTAL"
+    ).when(
+        (F.col("ENTIDAD") != "00") & (F.col("MUN") != "000") & (F.col("LOC") == "0000"),
+        "MUNICIPAL_TOTAL"
+    ).when(F.col("LOC") == "9998", "ONE_HOUSE_SUMMARY")
+     .when(F.col("LOC") == "9999", "TWO_HOUSE_SUMMARY")
+     .otherwise("LOCALITY")
 )
-if "POBFEM" in typed.columns:
-    invalid_condition = invalid_condition | (F.col("POBFEM").isNotNull() & (F.col("POBFEM") < 0))
-if "POBMAS" in typed.columns:
-    invalid_condition = invalid_condition | (F.col("POBMAS").isNotNull() & (F.col("POBMAS") < 0))
 
-quarantine = typed.filter(invalid_condition).withColumn("_reject_reason", F.lit("NULL_KEY_OR_INVALID_POPULATION"))
-valid = typed.filter(~invalid_condition)
+# Conversión numérica estricta: marcadores como '*' quedan NULL, no cero.
+def as_long(column_name):
+    cleaned = F.regexp_replace(F.col(column_name), r"[,\\s]", "")
+    return F.when(cleaned.rlike(r"^-?\\d+$"), cleaned.cast(T.LongType())).otherwise(F.lit(None).cast(T.LongType()))
 
-# Duplicate natural keys are quarantined as a group; no arbitrary dropDuplicates().
-key = ["ENTIDAD", "MUN", "LOC"]
+for c in ["POBTOT", "POBFEM", "POBMAS"]:
+    if c in df.columns:
+        df = df.withColumn(c, as_long(c))
+
+# Validar claves de localidad ordinaria y POBTOT disponible/no negativo.
+bad_key = (
+    F.col("ENTIDAD").isNull() | (F.length("ENTIDAD") != 2)
+    | F.col("MUN").isNull() | (F.length("MUN") != 3)
+    | F.col("LOC").isNull() | (F.length("LOC") != 4)
+)
+bad_population = F.col("POBTOT").isNull() | (F.col("POBTOT") < 0)
+
+locality_candidates = df.filter(F.col("_record_type") == "LOCALITY")
+invalid = locality_candidates.filter(bad_key | bad_population).withColumn(
+    "_reject_reason", F.when(bad_key, "INVALID_GEOGRAPHIC_KEY").otherwise("INVALID_OR_UNAVAILABLE_POBTOT")
+)
+valid = locality_candidates.filter(~(bad_key | bad_population))
+
+# Duplicate locality key groups are quarantined in full, not arbitrarily deduplicated.
 duplicate_keys = (
-    valid.groupBy(*key).count()
+    valid.groupBy(*KEYS).count()
     .filter(F.col("count") > 1)
-    .select(*key)
+    .select(*KEYS)
 )
-duplicate_rows = valid.join(duplicate_keys, on=key, how="inner").withColumn(
-    "_reject_reason", F.lit("DUPLICATE_GEOGRAPHIC_KEY")
+duplicate_rows = valid.join(duplicate_keys, on=KEYS, how="inner").withColumn(
+    "_reject_reason", F.lit("DUPLICATE_LOCALITY_KEY")
 )
-clean = valid.join(duplicate_keys, on=key, how="left_anti")
+localities = valid.join(duplicate_keys, on=KEYS, how="left_anti")
 
-quarantine_all = quarantine.unionByName(duplicate_rows, allowMissingColumns=True)
+summaries = df.filter(F.col("_record_type") != "LOCALITY")
 
-# COMMAND ----------
-(quarantine_all.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(QUARANTINE_TABLE))
-(clean.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(SILVER_TABLE))
+# Preserve summary rows, including repeated national rows across workbooks.
+# The source file column allows verification that replicated controls agree.
+(invalid.unionByName(duplicate_rows, allowMissingColumns=True)
+ .write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable(QUARANTINE_TABLE))
+(localities.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable(SILVER_TABLE))
+(summaries.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable(SUMMARY_TABLE))
 
-print(f"Silver rows accepted: {clean.count()}")
-print(f"Rows quarantined: {quarantine_all.count()}")
-print(f"Silver table: {SILVER_TABLE}")
-print("Execution status: NOT VALIDATED until source schema, key widths and rejects are reviewed.")
+print(f"Localities accepted: {localities.count()}")
+print(f"Summary/control rows preserved: {summaries.count()}")
+print(f"Quarantined locality rows: {invalid.count() + duplicate_rows.count()}")
+print("Execution status: NOT VALIDATED; inspect duplicate controls and row classifications.")
