@@ -16,6 +16,7 @@ SCHEMA = "inegi_population"
 VOLUME = "landing"
 SOURCE_DIR = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/iter_2020"
 BRONZE_TABLE = f"{CATALOG}.{SCHEMA}.bronze_iter_raw"
+STAGING_TABLE = f"{CATALOG}.{SCHEMA}.bronze_iter_raw_staging"
 MANIFEST_TABLE = f"{CATALOG}.{SCHEMA}.source_manifest"
 
 SHEET_NAME = 0
@@ -78,12 +79,15 @@ for index, file_path in enumerate(files):
         sdf.write.format("delta")
         .mode(mode)
         .option("overwriteSchema", "true" if index == 0 else "false")
-        .saveAsTable(BRONZE_TABLE)
+        .saveAsTable(STAGING_TABLE)
     )
     manifest_rows.append((file_name, file_path, int(file_size), file_hash))
     print(f"Loaded {file_name}: {len(pdf)} rows, {len(pdf.columns)} columns, SHA-256={file_hash}")
 
 # COMMAND ----------
+spark.sql(f"CREATE OR REPLACE TABLE {BRONZE_TABLE} USING DELTA AS SELECT * FROM {STAGING_TABLE}")
+spark.sql(f"DROP TABLE {STAGING_TABLE}")
+
 manifest = spark.createDataFrame(
     manifest_rows,
     ["source_file", "source_path", "size_bytes", "sha256"]
