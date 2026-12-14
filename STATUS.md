@@ -5,17 +5,19 @@
 ## Verificado
 - Repositorio público y rama `main`.
 - Fuente ITER 2020 identificada en INEGI.
-- Distribución oficial documentada: 32 archivos Excel por entidad.
+- Distribución documentada: 32 archivos Excel por entidad.
+- SCITEL presenta enlaces XLS; el pipeline admite XLS/XLSX.
 - Descriptor de cuarta edición: 276 indicadores.
-- Claves de registros resumen identificadas: `LOC=0000`, `9998`, `9999`.
+- Claves de registros resumen: `LOC=0000`, `9998`, `9999`.
 
 ## Implementado
 - Estructura inicial del repositorio.
 - Documentación y notebooks de referencia.
-- Corrección del diseño para separar localidades de registros resumen.
+- Clasificación separada de localidades y registros resumen.
+- Ingesta diseñada para calcular SHA-256 y guardar manifiesto.
 
 ## Pendiente
-- Descargar los 32 XLSX originales.
+- Descargar los 32 libros y comprobar que correspondan a ITER 2020.
 - Registrar manifiesto y SHA-256.
 - Cotejar columnas reales y tipos contra cada libro.
 - Configurar y ejecutar Databricks.
