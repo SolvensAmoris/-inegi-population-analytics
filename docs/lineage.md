@@ -2,19 +2,23 @@
 
 **Estado: ESPECIFICADO - NO EJECUTADO.**
 
-| Etapa | Entrada | Transformación | Salida | Evidencia requerida |
+| Etapa | Entrada | Transformación | Salida | Evidencia |
 |---|---|---|---|---|
-| Fuente | ITER Censo 2020 descargado de INEGI | Ninguna; conservar original | Archivo inmutable + manifiesto | URL, fecha, nombre, tamaño, SHA-256 |
-| Bronze | CSV fuente en Unity Catalog Volume | Lectura como texto; metadatos de ingesta | `bronze_iter_raw` Delta | Ruta, esquema, conteo y ejecución |
-| Silver | Bronze | Mapeo validado, tipos, claves, cuarentena, duplicados | `silver_iter_locality` Delta | Conteos entrada/aceptados/rechazados, reglas |
-| Gold | Silver | Agregación al grano municipal/entidad | `gold_population_by_municipality` Delta | Grano, filtros, conteos y reconciliación |
-| Power BI | Gold | Modelo semántico, medidas y visuales | PBIX/PBIP y capturas | Refresh real y KPI conciliado |
+| Fuente | 32 XLSX ITER 2020 de INEGI | Descarga sin alterar | Libros originales + manifiesto | URL, nombre, tamaño, fecha, SHA-256 |
+| Bronze | XLSX en Unity Catalog Volume | Lectura por libro/hoja como texto; metadatos de procedencia | `bronze_iter_raw` Delta | 32 archivos, esquema, conteos, logs |
+| Silver localidades | Bronze | Tipado, claves, validación, duplicados | `silver_iter_locality` | Conteos y cuarentena |
+| Silver resumen | Bronze | Clasificación de totales y acumulados | `silver_iter_summary` | Distribución por `_record_type`, coherencia entre libros |
+| Gold | Localidades Silver | Agregación por entidad/municipio | `gold_population_by_municipality` | Grano, suma y cobertura |
+| Control | Resumen Silver | Comparación del total nacional oficial y suma de localidades | Reporte de conciliación | Diferencias explicadas, sin ajuste artificial |
+| Power BI | Gold | Modelo semántico y medidas | PBIX/PBIP | Refresh y KPI contrastado con SQL |
 
 ## Invariantes
 
-- Bronze no sustituye el archivo original.
-- Claves geográficas permanecen como texto.
-- No se eliminan duplicados silenciosamente.
-- Toda fila rechazada debe poder rastrearse a su fuente y razón.
-- Gold declara su grano y su universo.
-- Power BI y Databricks SQL deben consultar el mismo conjunto Gold para comparar KPI.
+- Bronze conserva todas las filas y la procedencia de cada libro.
+- No se suman filas resumen junto con localidades.
+- `LOC=0000`, `9998` y `9999` se clasifican como registros especiales según nivel.
+- La posible repetición del total nacional en los 32 libros se verifica por valor distinto; nunca se suma 32 veces.
+- Las claves geográficas son texto.
+- Marcadores de confidencialidad no se convierten en cero.
+- Los duplicados se investigan y se ponen en cuarentena; no se descartan arbitrariamente.
+- Gold agrega exclusivamente localidades aceptadas.
