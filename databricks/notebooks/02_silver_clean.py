@@ -67,9 +67,14 @@ for c in ["POBTOT", "POBFEM", "POBMAS"]:
         df = df.withColumn(c, as_long(c))
 
 bad_key = (
-    F.col("ENTIDAD").isNull() | (F.length("ENTIDAD") != 2)
-    | F.col("MUN").isNull() | (F.length("MUN") != 3)
-    | F.col("LOC").isNull() | (F.length("LOC") != 4)
+    F.col("ENTIDAD").isNull()
+    | ~F.col("ENTIDAD").rlike(r"^(0[1-9]|[12][0-9]|3[0-2])$")
+    | F.col("MUN").isNull()
+    | ~F.col("MUN").rlike(r"^\\d{3}$")
+    | (F.col("MUN") == "000")
+    | F.col("LOC").isNull()
+    | ~F.col("LOC").rlike(r"^\\d{4}$")
+    | F.col("LOC").isin("0000", "9998", "9999")
 )
 bad_population = F.col("POBTOT").isNull() | (F.col("POBTOT") < 0)
 
