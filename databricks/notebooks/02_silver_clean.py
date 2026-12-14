@@ -28,7 +28,6 @@ if missing:
         "Inspecciona encabezados reales y documenta aliases antes de mapear."
     )
 
-# Normalización conservadora: no inventar alias ni cambiar valores originales en Bronze.
 df = bronze
 for c in KEYS + ["NOM_ENT", "NOM_MUN", "NOM_LOC", "POBTOT", "POBFEM", "POBMAS"]:
     if c in source_columns:
@@ -57,16 +56,16 @@ df = df.withColumn(
      .otherwise("LOCALITY")
 )
 
-# Conversión numérica estricta: marcadores como '*' quedan NULL, no cero.
+# Marcadores como '*' quedan NULL; nunca se convierten a cero.
 def as_long(column_name):
-    cleaned = F.regexp_replace(F.col(column_name), r"[,\\s]", "")
-    return F.when(cleaned.rlike(r"^-?\\d+$"), cleaned.cast(T.LongType())).otherwise(F.lit(None).cast(T.LongType()))
+    cleaned = F.regexp_replace(F.col(column_name), r"[,\s]", "")
+    numeric = cleaned.rlike(r"^-?\d+$")
+    return F.when(numeric, cleaned.cast(T.LongType())).otherwise(F.lit(None).cast(T.LongType()))
 
 for c in ["POBTOT", "POBFEM", "POBMAS"]:
     if c in df.columns:
         df = df.withColumn(c, as_long(c))
 
-# Validar claves de localidad ordinaria y POBTOT disponible/no negativo.
 bad_key = (
     F.col("ENTIDAD").isNull() | (F.length("ENTIDAD") != 2)
     | F.col("MUN").isNull() | (F.length("MUN") != 3)
@@ -80,7 +79,6 @@ invalid = locality_candidates.filter(bad_key | bad_population).withColumn(
 )
 valid = locality_candidates.filter(~(bad_key | bad_population))
 
-# Duplicate locality key groups are quarantined in full, not arbitrarily deduplicated.
 duplicate_keys = (
     valid.groupBy(*KEYS).count()
     .filter(F.col("count") > 1)
@@ -90,11 +88,8 @@ duplicate_rows = valid.join(duplicate_keys, on=KEYS, how="inner").withColumn(
     "_reject_reason", F.lit("DUPLICATE_LOCALITY_KEY")
 )
 localities = valid.join(duplicate_keys, on=KEYS, how="left_anti")
-
 summaries = df.filter(F.col("_record_type") != "LOCALITY")
 
-# Preserve summary rows, including repeated national rows across workbooks.
-# The source file column allows verification that replicated controls agree.
 (invalid.unionByName(duplicate_rows, allowMissingColumns=True)
  .write.format("delta").mode("overwrite").option("overwriteSchema", "true")
  .saveAsTable(QUARANTINE_TABLE))
