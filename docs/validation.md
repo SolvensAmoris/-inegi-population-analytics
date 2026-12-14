@@ -4,8 +4,8 @@
 
 | ID | Control | Criterio | Estado |
 |---|---|---|---|
-| V-001 | Cobertura fuente | 32 libros XLSX presentes; manifiesto y SHA-256 | NOT_STARTED |
-| V-002 | Dependencias | pandas/openpyxl disponibles y versión registrada | NOT_STARTED |
+| V-001 | Cobertura fuente | 32 libros XLS/XLSX presentes; manifiesto y SHA-256 | NOT_STARTED |
+| V-002 | Dependencias | pandas/xlrd/openpyxl disponibles y versión registrada | NOT_STARTED |
 | V-003 | Esquema | Encabezados cotejados con descriptor oficial | NOT_STARTED |
 | V-004 | Claves | ENTIDAD/MUN/LOC como texto, anchos 2/3/4 | NOT_STARTED |
 | V-005 | Clasificación | Totales y acumulados 0000/9998/9999 separados | NOT_STARTED |
