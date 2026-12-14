@@ -1,44 +1,61 @@
 # Diccionario de datos | ITER Censo 2020
 
-**Estado: PARCIAL - REQUIERE COTEJO CON EL ARCHIVO Y DICCIONARIO OFICIAL.**
+**Estado: PARCIAL.** Basado en el descriptor oficial de cuarta edición. La correspondencia exacta con los encabezados de los 32 XLSX aún debe cotejarse después de descargarlos.
 
-Fuente documental: INEGI, *Principales resultados por localidad (ITER). Descripción de la base de datos*, catálogo 632: https://www.inegi.org.mx/rnm/index.php/catalog/632/related_materials
+Fuente principal: INEGI, *Principales resultados por localidad (ITER), Cuarta edición* (2022):  
+https://www.inegi.org.mx/app/scitel/doc/descriptor/fd_iter_cpv2020.pdf
 
-La documentación del producto refiere 222 categorías/indicadores y la base ITER contiene 221 indicadores. La lista siguiente es un contrato inicial, no una transcripción exhaustiva del diccionario.
+El descriptor de cuarta edición describe **276 indicadores**. El catálogo RNM conserva una ficha anterior que menciona 221; no mezclar cifras de ediciones/documentos distintos.
 
-| Campo canónico | Alias/columna esperada | Tipo destino | Descripción | Estado |
-|---|---|---|---|---|
-| `ENTIDAD` | `ENTIDAD` | string | Clave de entidad federativa | Pendiente cotejo |
-| `NOM_ENT` | `NOM_ENT` | string | Nombre de entidad | Pendiente cotejo |
-| `MUN` | `MUN` | string | Clave de municipio/demarcación | Pendiente cotejo |
-| `NOM_MUN` | `NOM_MUN` | string | Nombre de municipio/demarcación | Pendiente cotejo |
-| `LOC` | `LOC` | string | Clave de localidad | Pendiente cotejo |
-| `NOM_LOC` | `NOM_LOC` | string | Nombre de localidad | Pendiente cotejo |
-| `CVEGEO` | No asumir que existe | string | Clave geoestadística concatenada, si la fuente la incluye | Derivar solo con regla oficial |
-| `LONGITUD` | `LONGITUD` | decimal/string | Coordenada longitud | Opcional; validar formato |
-| `LATITUD` | `LATITUD` | decimal/string | Coordenada latitud | Opcional; validar formato |
-| `ALTITUD` | `ALTITUD` | decimal | Altitud | Opcional; validar unidad |
-| `POBTOT` | `POBTOT` | long | Población total | Alias observado en servicio INEGI; cotejo pendiente |
-| `POBFEM` | `POBFEM` | long | Población femenina | Alias observado en servicio INEGI; cotejo pendiente |
-| `POBMAS` | `POBMAS` | long | Población masculina | Alias observado en servicio INEGI; cotejo pendiente |
-| `P_0A2` | `P_0A2` | long | Indicador poblacional de intervalo de edad | Alias observado en servicio; descripción exacta pendiente |
+## Identificación geográfica
 
-## Variables de edad
+| Campo | Tipo de tratamiento | Descripción |
+|---|---|---|
+| `ENTIDAD` | string, 2 caracteres | Clave de entidad federativa |
+| `NOM_ENT` | string | Nombre de entidad |
+| `MUN` | string, 3 caracteres | Clave de municipio/demarcación |
+| `NOM_MUN` | string | Nombre de municipio/demarcación |
+| `LOC` | string, 4 caracteres | Clave de localidad o clave especial |
+| `NOM_LOC` | string | Nombre de localidad/registro |
+| `LONGITUD` | string inicialmente | Coordenada en formato documentado por INEGI |
+| `LATITUD` | string inicialmente | Coordenada en formato documentado por INEGI |
+| `ALTITUD` | string inicialmente | Altitud; validar unidad y codificación |
 
-No se codificará todavía el conjunto `0-2, 3-5, 6-11, 12-14, 15-17, 18-24, 25-59, 60+` como si fuera una clasificación confirmada del ITER. El diccionario oficial debe confirmar para cada columna: nombre mnemónico, rango, longitud, universo, exclusiones, valores no especificados y posible solapamiento.
+No asumir que existe una columna `CVEGEO`. Si se deriva, concatenar claves como texto con anchos oficiales: 2 + 3 + 4 caracteres. Nunca convertir las claves a enteros.
 
-El servicio geográfico publicado por INEGI muestra campos como `P_0A2`, `P_0A2_F` y `P_0A2_M`; esto no autoriza a extrapolar automáticamente todos los nombres de campos ni a asumir que los grupos propuestos son exhaustivos y mutuamente excluyentes.
+## Indicadores de población
 
-## Reglas de tipos
+| Campo | Tipo destino | Descripción |
+|---|---|---|
+| `POBTOT` | nullable long | Población total |
+| `POBFEM` | nullable long | Población femenina |
+| `POBMAS` | nullable long | Población masculina |
+| `P_0A2` y variantes | nullable long | Indicador de población por intervalo; confirmar etiqueta, universo y variantes en descriptor |
 
-- Claves geográficas: texto, nunca entero; preservar ceros a la izquierda.
-- Indicadores de población: entero de 64 bits, nullable si la fuente usa códigos especiales o valores no disponibles.
-- Coordenadas: decimal solo después de verificar separador decimal y códigos de no disponibilidad.
-- No convertir cadenas vacías, `N/A`, `*` o códigos especiales a cero sin una regla documentada.
-- Mantener columnas originales en Bronze; registrar el mapeo aplicado en Silver.
+`POBTOT` incluye las consideraciones de cobertura y no especificación indicadas por el descriptor. No asumir que `POBFEM + POBMAS = POBTOT`; los casos no especificados pueden explicar diferencias.
 
-## Fuentes
+## Claves de registros resumen
 
-- Catálogo ITER y documentación: https://www.inegi.org.mx/rnm/index.php/catalog/632/related_materials
-- Sistema de consulta SCITEL: https://www.inegi.org.mx/app/scitel/default?ev=3
-- Servicio geográfico de campos ITER: https://lcidsig.inegi.org.mx/server/rest/services/Hosted/conjunto_de_datos_iter_01_2020/FeatureServer/0
+| ENTIDAD | MUN | LOC | Clasificación |
+|---|---|---|---|
+| 00 | 000 | 0000 | Total nacional |
+| 00 | 000 | 9998 | Total nacional de localidades de una vivienda |
+| 00 | 000 | 9999 | Total nacional de localidades de dos viviendas |
+| distinta de 00 | 000 | 0000 | Total entidad |
+| distinta de 00 | distinto de 000 | 0000 | Total municipio/demarcación |
+| según nivel | según nivel | 9998 | Acumulado de localidades de una vivienda |
+| según nivel | según nivel | 9999 | Acumulado de localidades de dos viviendas |
+
+Los registros anteriores no son localidades ordinarias. Se clasifican como controles y se excluyen de la agregación Gold de localidades para evitar doble conteo.
+
+## Confidencialidad y valores no disponibles
+
+Para localidades con una o dos viviendas, el descriptor limita la publicación de indicadores por confidencialidad. Entre los indicadores disponibles se encuentran `POBTOT`, `VIVTOT` y `TVIVHAB`; otros pueden aparecer como asteriscos. No convertir `*`, vacío o códigos especiales a cero. Mantener el valor original en Bronze y mapearlo a NULL únicamente en Silver con una regla documentada.
+
+## Reglas de tipado
+
+- Claves geográficas: texto, preservar ceros a la izquierda.
+- Indicadores: entero nullable de 64 bits; validar separadores y marcadores.
+- Coordenadas: preservar texto en Bronze; parsear solo después de verificar formato.
+- No asumir grupos de edad exhaustivos, mutuamente excluyentes ni sumables sin leer sus definiciones.
+- Registrar alias reales de cada columna después de inspeccionar los XLSX.
