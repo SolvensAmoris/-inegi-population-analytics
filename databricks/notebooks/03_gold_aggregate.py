@@ -56,6 +56,7 @@ benchmark_difference = official_national - EXPECTED_NATIONAL_POPULATION
 locality_difference = None if locality_sum is None else official_national - locality_sum
 
 print(f"Gold table: {GOLD_TABLE}")
+print(f"Distinct entity summary codes: {state_codes}")
 print(f"Official national summary POBTOT: {official_national}")
 print(f"Reference benchmark: {EXPECTED_NATIONAL_POPULATION}")
 print(f"Official summary minus benchmark: {benchmark_difference}")
