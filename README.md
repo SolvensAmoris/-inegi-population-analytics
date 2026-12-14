@@ -14,12 +14,12 @@ La unidad de análisis de Silver será una localidad identificada por `ENTIDAD +
 ## 2. Fuente oficial
 
 - Producto: Principales resultados por localidad (ITER), Censo de Población y Vivienda 2020.
-- Descarga: https://www.inegi.org.mx/app/scitel/Default?ev=3
+- Descarga SCITEL: https://www.inegi.org.mx/app/scitel/Default?ev=3
 - Portal Censo 2020: https://www.inegi.org.mx/programas/ccpv/2020/
 - Descriptor, cuarta edición: https://www.inegi.org.mx/app/scitel/doc/descriptor/fd_iter_cpv2020.pdf
 - Catálogo RNM: https://www.inegi.org.mx/rnm/index.php/catalog/632/related_materials
 
-La ficha de INEGI documenta **32 archivos Excel, uno por entidad federativa**. El descriptor de cuarta edición describe **276 indicadores**. Una ficha de catálogo más antigua menciona 221; para definiciones y estructura prevalece el descriptor de cuarta edición, sin asumir que todas las ediciones son intercambiables.
+INEGI documenta **32 archivos Excel, uno por entidad federativa**. La página SCITEL presenta enlaces rotulados XLS; por eso el pipeline admite XLS y XLSX. El descriptor de cuarta edición describe **276 indicadores**. Una ficha de catálogo más antigua menciona 221; para definiciones y estructura prevalece el descriptor de cuarta edición, sin asumir que todas las ediciones son intercambiables.
 
 ## 3. Registros especiales: regla crítica
 
@@ -34,17 +34,17 @@ El descriptor define registros resumen mediante claves geográficas:
 | Total municipio | distinta de 00 | distinto de 000 | 0000 |
 | Acumulados de una/dos viviendas | según nivel | según nivel | 9998 / 9999 |
 
-**No sumar indiscriminadamente `POBTOT`.** Los XLSX pueden incluir niveles jerárquicos y acumulados. El pipeline clasifica los registros resumen y los separa de las localidades. Los códigos 9998/9999 no son claves de localidad ordinaria.
+**No sumar indiscriminadamente `POBTOT`.** Los libros pueden incluir niveles jerárquicos y acumulados. El pipeline clasifica los registros resumen y los separa de las localidades. Los códigos 9998/9999 no son claves de localidad ordinaria.
 
 El descriptor también indica que, por confidencialidad, las localidades con una o dos viviendas solo exponen determinados indicadores, entre ellos `POBTOT`, `VIVTOT` y `TVIVHAB`. Los asteriscos/no disponibles no se convierten en cero.
 
 ## 4. Arquitectura
 
 ```text
-32 XLSX oficiales (uno por entidad)
+32 libros oficiales (uno por entidad)
           |
           v
-BRONZE: filas originales + archivo de procedencia
+BRONZE: filas originales + archivo de procedencia + SHA-256
           |
           v
 SILVER: tipado + clasificación geográfica
@@ -75,13 +75,14 @@ Una diferencia no se corrige con factores arbitrarios. El proyecto no se declara
 
 ## 6. Ejecución propuesta
 
-1. Descargar los 32 XLSX desde SCITEL y conservarlos sin modificar.
-2. Registrar nombre, tamaño, fecha y SHA-256 de cada archivo.
-3. Colocarlos en un Unity Catalog Volume, en una carpeta exclusiva.
-4. Verificar dependencias de lectura XLSX (pandas/openpyxl) en el clúster.
-5. Ejecutar Bronze, Silver y Gold en orden.
-6. Revisar conteos, archivos faltantes, esquema, claves, duplicados y cuarentena.
-7. Conciliar el total oficial y la suma de localidades antes de Power BI.
+1. Descargar los 32 libros desde SCITEL y conservarlos sin modificar.
+2. Verificar formato y contenido de cada archivo; no confiar solo en la extensión.
+3. Registrar nombre, tamaño, fecha y SHA-256 de cada archivo.
+4. Colocarlos en un Unity Catalog Volume, en una carpeta exclusiva.
+5. Verificar dependencias de lectura XLS/XLSX (`pandas`, `xlrd`, `openpyxl`) en el clúster.
+6. Ejecutar Bronze, Silver y Gold en orden.
+7. Revisar conteos, archivos faltantes, esquema, claves, duplicados y cuarentena.
+8. Conciliar el total oficial y la suma de localidades antes de Power BI.
 
 Los notebooks son especificaciones de trabajo; no se afirma que estén ejecutados ni que el entorno Databricks esté configurado.
 
@@ -92,7 +93,7 @@ Los notebooks son especificaciones de trabajo; no se afirma que estén ejecutado
 | Estructura y documentación | IMPLEMENTADO (scaffold) |
 | Fuente oficial identificada | VERIFICADO |
 | 32 archivos descargados y hasheados | PENDIENTE |
-| Diccionario cotejado contra XLSX reales | PENDIENTE |
+| Diccionario cotejado contra libros reales | PENDIENTE |
 | Bronze ejecutado | NO EJECUTADO |
 | Silver y clasificación de registros | NO EJECUTADO |
 | Gold y conciliación | NO EJECUTADO |
