@@ -44,8 +44,6 @@ for c in ["POBFEM", "POBMAS"]:
         aggregations.append(F.sum(c).cast("long").alias(c))
 
 gold = localities.groupBy("ENTIDAD", "MUN").agg(*aggregations)
-(gold.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
- .saveAsTable(GOLD_TABLE))
 
 # Official national total: allow replicated copies across entity workbooks only
 # if they all agree. Never sum the replicated national row across 32 files.
@@ -57,6 +55,10 @@ if len(national_values) != 1 or national_values[0] is None:
         "Inspect workbook coverage and summary-row consistency."
     )
 official_national = int(national_values[0])
+
+# Publish Gold only after source coverage and national control checks pass.
+(gold.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable(GOLD_TABLE))
 
 # Optional external benchmark is a comparison, not a value to force.
 locality_sum = localities.agg(F.sum("POBTOT").alias("total")).first()["total"]
