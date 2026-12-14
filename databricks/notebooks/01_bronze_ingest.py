@@ -2,11 +2,12 @@
 # MAGIC %md
 # MAGIC # 01 - Ingesta Bronze: ITER 2020 (32 XLSX)
 # MAGIC **Estado: SCAFFOLD - NOT EXECUTED.**
-# MAGIC Lee libros originales como texto, conserva procedencia y no filtra registros resumen.
+# MAGIC Lee libros originales como texto, conserva procedencia y calcula SHA-256.
 # MAGIC Requiere pandas y openpyxl instalados en el clúster.
 
 # COMMAND ----------
 from pathlib import Path
+from hashlib import sha256
 import pandas as pd
 from pyspark.sql import functions as F
 
@@ -15,8 +16,8 @@ SCHEMA = "inegi_population"
 VOLUME = "landing"
 SOURCE_DIR = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/iter_2020"
 BRONZE_TABLE = f"{CATALOG}.{SCHEMA}.bronze_iter_raw"
+MANIFEST_TABLE = f"{CATALOG}.{SCHEMA}.source_manifest"
 
-# No asumir un nombre de hoja ni encabezados sin inspección. Por defecto, primera hoja.
 SHEET_NAME = 0
 EXPECTED_WORKBOOKS = 32
 
@@ -31,11 +32,20 @@ if len(files) != EXPECTED_WORKBOOKS:
         "No continuar con una cobertura parcial."
     )
 
+def file_sha256(path):
+    digest = sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
 # COMMAND ----------
-# Cargar libro por libro para no concatenar los 32 en memoria de pandas.
-# dtype=str y keep_default_na=False preservan claves, ceros iniciales y marcadores.
+manifest_rows = []
 for index, file_path in enumerate(files):
     file_name = Path(file_path).name
+    file_size = Path(file_path).stat().st_size
+    file_hash = file_sha256(file_path)
+
     pdf = pd.read_excel(
         file_path,
         sheet_name=SHEET_NAME,
@@ -46,7 +56,6 @@ for index, file_path in enumerate(files):
     if pdf.empty or len(pdf.columns) == 0:
         raise ValueError(f"Libro vacío o sin encabezados: {file_name}")
 
-    # Encabezados normalizados solo en espacios externos; no renombrar variables.
     pdf.columns = [str(c).strip() for c in pdf.columns]
     if len(set(pdf.columns)) != len(pdf.columns):
         raise ValueError(f"Encabezados duplicados en {file_name}: {list(pdf.columns)}")
@@ -56,6 +65,8 @@ for index, file_path in enumerate(files):
         sdf.withColumn("_source_file", F.lit(file_name))
            .withColumn("_source_path", F.lit(file_path))
            .withColumn("_source_sheet", F.lit(str(SHEET_NAME)))
+           .withColumn("_source_sha256", F.lit(file_hash))
+           .withColumn("_source_size_bytes", F.lit(file_size).cast("long"))
            .withColumn("_ingest_timestamp_utc", F.current_timestamp())
     )
     mode = "overwrite" if index == 0 else "append"
@@ -65,11 +76,21 @@ for index, file_path in enumerate(files):
         .option("overwriteSchema", "true" if index == 0 else "false")
         .saveAsTable(BRONZE_TABLE)
     )
-    print(f"Loaded {file_name}: {len(pdf)} rows, {len(pdf.columns)} columns")
+    manifest_rows.append((file_name, file_path, int(file_size), file_hash))
+    print(f"Loaded {file_name}: {len(pdf)} rows, {len(pdf.columns)} columns, SHA-256={file_hash}")
 
 # COMMAND ----------
+manifest = spark.createDataFrame(
+    manifest_rows,
+    ["source_file", "source_path", "size_bytes", "sha256"]
+).withColumn("ingest_timestamp_utc", F.current_timestamp())
+
+(manifest.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable(MANIFEST_TABLE))
+
 bronze = spark.table(BRONZE_TABLE)
 print(f"Bronze table: {BRONZE_TABLE}")
+print(f"Manifest table: {MANIFEST_TABLE}")
 print(f"Rows loaded: {bronze.count()}")
 print(f"Source workbooks: {bronze.select('_source_file').distinct().count()}")
-print("Execution status: NOT VALIDATED; inspect schema, source manifest and workbook coverage.")
+print("Execution status: NOT VALIDATED; inspect schema, manifest and workbook coverage.")
